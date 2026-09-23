@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# caffeine-suspend-hook — systemd-sleep hook for caelestia-caffeine.
+#
+# Part of caelestia-caffeine: https://github.com/geo2x/caelestia-caffeine
+# MIT License — Copyright (c) 2026 geo2x
+#
+# Installed to /usr/lib/systemd/system-sleep/ (system-level hook, runs as root).
+#
+# Fires on EVERY suspend/hibernate path:
+#   - Lid close (logind HandleLidSwitch=suspend)
+#   - Power button
+#   - Hyprland gestures / keybinds (Super+Shift+L)
+#   - `systemctl suspend`
+#
+# On the 'pre' hook (before the machine actually sleeps), this disables Caffeine
+# so you never resume thinking the machine is still "kept awake" with a stale
+# idle-inhibit toggle. Best-effort: never blocks or fails a suspend (always exits 0).
+#
+# TECHNICAL NOTE:
+# Caelestia's IdleInhibitor is a Wayland idle inhibitor, which only blocks
+# *idle-triggered* blanking/lock/DPMS — it does NOT block logind's HandleLidSwitch
+# suspend. So lid-close suspends normally even with Caffeine ON. This hook's job is
+# purely cosmetic: clear the toggle state before sleep so the UI doesn't lie.
+
+set -u
+
+case "$1" in
+    pre)
+        # Find the running Caelestia shell process (quickshell).
+        pid="$(pgrep -x qs 2>/dev/null | head -1)"
+        [ -z "$pid" ] && pid="$(pgrep -f 'qs -c caelestia' 2>/dev/null | head -1)"
+        [ -n "$pid" ] || exit 0
+
+        uid="$(stat -c %u "/proc/$pid" 2>/dev/null)" || exit 0
+        user="$(id -nu "$uid" 2>/dev/null)" || exit 0
+        home="$(getent passwd "$uid" | cut -d: -f6)"
+        script="$home/.config/hypr/scripts/caffeine.sh"
+        [ -x "$script" ] || exit 0
+
+        # Pull the shell's environment (WAYLAND_DISPLAY, XDG_RUNTIME_DIR, etc.)
+        # as null-delimited KEY=VAL pairs, so the IPC call works.
+        mapfile -d '' env_pairs < "/proc/$pid/environ" 2>/dev/null
+
+        # Run the toggle-off as the user, inside that exact session env.
+        # The script's 'lid-off' action only toasts if Caffeine was actually on,
+        # so this is a harmless no-op for normal suspends.
+        runuser -u "$user" -- env -i "${env_pairs[@]}" "$script" lid-off \
+            >/dev/null 2>&1 || true
+        ;;
+esac
+
+exit 0

@@ -1,0 +1,19 @@
+# Temporary files
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Build artifacts
+*.o
+*.so
+*.a
+
+# Editor/IDE
+.vscode/
+.idea/
+*.sublime-*
+
+# Test artifacts
+tmp_*
+test_output/
